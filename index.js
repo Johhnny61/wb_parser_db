@@ -98,11 +98,26 @@ async function parseData(driver, productName) {
     await driver.wait(until.elementLocated(By.css('.tooltip__content')), 10000);
     await driver.sleep(1000);
     const tooltipContent = await driver.findElement(By.css('.tooltip__content')).getText();
-    const innMatch = tooltipContent.match(/ИНН:\s*(\d+)/);
-    const firmNameMatch = tooltipContent.match(/Общество с ограниченной ответственностью\s*([\w\s]+)/);
 
+    console.log('🧐 Содержимое tooltipContent:', tooltipContent); // Логируем текст всплывающего окна
+
+    console.log('🧐 Содержимое tooltipContent:', tooltipContent); // Логируем текст всплывающего окна
+
+    const lines = tooltipContent.split('\n').map(line => line.trim()); // Разбиваем текст по строкам и убираем лишние пробелы
+    
+    const firmName = lines.length > 0 ? lines[0] : null; // Первая строка — название фирмы
+    const firmAddress = lines.length > 1 ? lines[1] : null; // Вторая строка — адрес
+    
+    // 🔹 Поиск ИНН
+    const innMatch = tooltipContent.match(/ИНН:\s*(\d+)/);
     const INN = innMatch ? innMatch[1] : null;
-    const firm_name = firmNameMatch ? firmNameMatch[1] : null;
+    
+    console.log('✅ Найдено название фирмы:', firmName);
+    console.log('✅ Найден адрес:', firmAddress);
+    console.log('✅ Найден ИНН:', INN);
+    
+    
+    const firm_name = firmName ? firmName : null;
 
     console.log('📂 Получаем категории товара...');
     const categories = [];
@@ -119,7 +134,7 @@ async function parseData(driver, productName) {
       sold_products: soldProducts.replace(/\s+/g, ''),
       onWBdate,
       rate: sellerRate,
-      reviews_count: sellerReviews.replace(/\s+/g, ''),
+      reviews_count: sellerReviews.replace(/\D/g, ''),
       INN,
       firm_name
     };
