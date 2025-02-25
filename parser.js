@@ -1,35 +1,21 @@
-import { Builder, By, until } from 'selenium-webdriver';
+import { Builder, By, until, Key } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
-import pg from 'pg';
-import path from 'path';
 
-const driverPath = path.resolve('node_modules', '.bin', 'chromedriver');
-
-// Подключение к базе данных
-const db = new pg.Client({
-  user: "postgres",
-  host: "turntable.proxy.rlwy.net",
-  database: "railway",
-  password: "nRnWzcxfoSvnOHcZjXymVTSslFieWlFC",
-  port: 31377,
-});
-
-await db.connect();
-
-async function setupDriver() {
+export async function setupDriver() {
+  console.log('Настройка драйвера...');
   const options = new chrome.Options();
   options.addArguments('--disable-blink-features=AutomationControlled');
-  options.addArguments('--blink-settings=imagesEnabled=false');
-  options.addArguments('--window-size=1200,800');
-  return new Builder().forBrowser('chrome').setChromeOptions(options).build();
+  options.addArguments('--window-size=800,800');
+  const driver = await new Builder().forBrowser('chrome').setChromeOptions(options).build();
+  console.log('Драйвер настроен.');
+  return driver;
 }
 
 async function acceptCookies(driver) {
   try {
-    const cookiesButton = await driver.wait(
-      until.elementLocated(By.css('.cookies__btn')),
-      3000 // Тайм-аут 3 секунды
-    );
+    console.log('Ожидание кнопки для принятия cookies...');
+    const cookiesButton = await driver.wait(until.elementLocated(By.css('.cookies__btn')), 3000);
+    console.log('Нажимаем кнопку для принятия cookies...');
     await cookiesButton.click();
     console.log('Cookies приняты.');
     await driver.sleep(500);
@@ -38,51 +24,89 @@ async function acceptCookies(driver) {
   }
 }
 
-async function parseData(driver, productName) {
+export async function parseData(driver, productName) {
   try {
-    // Шаг 1: Открываем сайт Wildberries
+    console.log(`🔍 Начинаем парсинг данных для товара: ${productName}`);
     await driver.get('https://www.wildberries.ru/');
+    console.log('✅ Открыта главная страница Wildberries.');
+    
     await acceptCookies(driver);
 
-    // Шаг 2: Ищем товар
-    await driver.findElement(By.id('searchInput')).sendKeys(productName);
-    await driver.findElement(By.id('searchInput')).submit();
+    console.log(`🔎 Ищем поле поиска...`);
+    const searchInput = await driver.findElement(By.css('.search-catalog__input'));
 
-    // Ожидаем загрузки результатов поиска
+    await driver.sleep(1000);
+    await searchInput.sendKeys(productName);
+    console.log(`✅ Введено название товара: ${productName}`);
+    console.log('⏎ Нажимаем Enter для поиска...');
+    await searchInput.sendKeys(Key.ENTER);
+
+    console.log('⏳ Ожидаем загрузку результатов поиска...');
     await driver.wait(until.elementLocated(By.className('product-card__link')), 10000);
+    await driver.sleep(1000);
 
-    // Шаг 3: Переходим по первой ссылке товара
+    console.log('🔗 Переходим по первой ссылке товара...');
     const firstProductLink = await driver.findElement(By.css('.product-card__link')).getAttribute('href');
     await driver.get(firstProductLink);
 
-    // Ожидаем полной загрузки страницы товара
+    console.log('⏳ Ожидаем загрузку страницы товара...');
     await driver.wait(until.elementLocated(By.className('seller-info__name')), 10000);
+    await driver.sleep(1000);
 
-    // Шаг 4: Переходим на страницу продавца
-    const sellerLink = await driver.findElement(By.css('.seller-info__name')).getAttribute('href');
-    await driver.get(`https://www.wildberries.ru${sellerLink}`);
+    console.log('🔍 Ищем ссылку на продавца...');
+    const sellerLinks = await driver.findElements(By.css('a[href*="/seller/"]'));
 
-    // Ожидаем полной загрузки страницы продавца
+    let sellerId = null;
+    for (let sellerLinkElement of sellerLinks) {
+      const sellerLink = await sellerLinkElement.getAttribute('href');
+      const sellerIdMatch = sellerLink.match(/\/seller\/(\d+)/);
+      if (sellerIdMatch) {
+        sellerId = sellerIdMatch[1];
+        break;
+      }
+    }
+
+    if (!sellerId) {
+      console.log('❌ Не удалось найти ID продавца.');
+      return null;
+    }
+
+    const sellerLink = `https://www.wildberries.ru/seller/${sellerId}`;
+    console.log(`✅ Переходим по ссылке продавца: ${sellerLink}`);
+    await driver.get(sellerLink);
+
+    console.log('⏳ Ожидаем загрузку страницы продавца...');
     await driver.wait(until.elementLocated(By.css('.seller-details__parameter-value--delivered')), 10000);
+    await driver.sleep(1000);
 
-    // Шаг 5: Парсим данные с страницы продавца
+    console.log('📊 Парсим данные с страницы продавца...');
     const soldProducts = await driver.findElement(By.css('.seller-details__parameter-value--delivered')).getText();
     const onWBdate = await driver.findElement(By.css('.seller-details__parameter-value--time')).getText();
     const sellerRate = await driver.findElement(By.css('.address-rate-mini')).getText();
     const sellerReviews = await driver.findElement(By.css('.seller-details__review')).getText();
 
-    // Шаг 6: Парсим ИНН и название фирмы
+    console.log('🧐 Парсим ИНН и название фирмы...');
     await driver.findElement(By.css('.seller-details__tip-info')).click();
-    await driver.wait(until.elementLocated(By.css('.tooltip__content')), 10000); // Ждем появления информации о фирме
-
+    await driver.wait(until.elementLocated(By.css('.tooltip__content')), 10000);
+    await driver.sleep(1000);
     const tooltipContent = await driver.findElement(By.css('.tooltip__content')).getText();
+
+    console.log('🧐 Содержимое tooltipContent:', tooltipContent);
+
+    const lines = tooltipContent.split('\n').map(line => line.trim());
+    const firmName = lines.length > 0 ? lines[0] : null;
+    const firmAddress = lines.length > 1 ? lines[1] : null;
+
     const innMatch = tooltipContent.match(/ИНН:\s*(\d+)/);
-    const firmName = tooltipContent.match(/Общество с ограниченной ответственностью\s*([\w\s]+)/);
-
     const INN = innMatch ? innMatch[1] : null;
-    const firmNameParsed = firmName ? firmName[1] : null;
 
-    // Шаг 7: Получаем категории
+    console.log('✅ Найдено название фирмы:', firmName);
+    console.log('✅ Найден адрес:', firmAddress);
+    console.log('✅ Найден ИНН:', INN);
+
+    const firm_name = firmName ? firmName : null;
+
+    console.log('📂 Получаем категории товара...');
     const categories = [];
     const categoryLinks = await driver.findElements(By.css('.catalog-category__link.j-menu-item'));
 
@@ -91,54 +115,22 @@ async function parseData(driver, productName) {
       categories.push(category);
     }
 
-    // Возвращаем собранные данные
-    return {
-      productName,
-      soldProducts: soldProducts.replace(/\s+/g, ''), // Убираем пробелы
+    const result = {
+      categories: categories.join(', '),
+      sold_products: soldProducts.replace(/\s+/g, ''),
       onWBdate,
-      sellerRate,
-      sellerReviews: sellerReviews.replace(/\s+/g, ''),
+      rate: sellerRate,
+      reviews_count: sellerReviews.replace(/\D/g, ''),
       INN,
-      firmName: firmNameParsed,
-      categories
+      firm_name
     };
+
+    console.log('📥 Данные, которые будут записаны в Excel:');
+    console.table(result);
+
+    return result;
   } catch (error) {
-    console.error('Ошибка при обработке страницы:', error);
-    return { unavailable: true, categories: [] };
+    console.error(`❌ Ошибка при обработке товара ${productName}:`, error);
+    return null;
   }
 }
-
-async function processDatabase() {
-  const driver = await setupDriver();
-  try {
-    let seller;
-    while (true) {
-      // Получаем одного продавца с null статусом
-      seller = await Sellers.getNullStatusSeller();
-      if (!seller) {
-        console.log('Нет продавцов для проверки');
-        break;
-      }
-
-      const { seller_id, wb_link } = seller;
-      console.log(`Проверяем продавца: ${wb_link}`);
-      const { unavailable, categories } = await parseData(driver, wb_link);
-
-      if (unavailable || categories.length < 0) {
-        console.log(`Товары не найдены для продавца или нет категорий: ${wb_link}`);
-      }
-
-      const status = !unavailable;
-      console.log(categories.length > 0 ? categories.join(', ') : null);
-      await Sellers.updateSellerData(seller_id, status, categories.length > 0 ? categories.join(', ') : '');
-      console.log(`Обновлены категории и статус для: ${seller_id}`);
-    }
-  } catch (error) {
-    console.error('Ошибка:', error);
-  } finally {
-    await driver.quit();
-    await db.end();
-  }
-}
-
-processDatabase().catch(console.error);

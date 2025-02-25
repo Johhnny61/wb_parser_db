@@ -1,51 +1,66 @@
-import XLSX from 'xlsx';
+import xlsx from 'xlsx';
 import fs from 'fs';
 
 /**
- * Чтение данных из Excel-файла (только из столбца A начиная с 2 строки)
- * @param {string} filePath - Путь к файлу
- * @returns {Array} - Массив значений из столбца A
+ * Читает данные из Excel-файла, игнорируя первую строку (заголовки).
+ * @param {string} filePath - Путь к файлу Excel.
+ * @returns {string[]} - Массив названий товаров.
  */
-export const readExcel = (filePath) => {
-  const file = fs.readFileSync(filePath);
-  const workbook = XLSX.read(file, { type: 'buffer' });
-  const sheetName = workbook.SheetNames[0]; // Предположим, что данные на первом листе
-  const worksheet = workbook.Sheets[sheetName];
-  
-  // Получаем все данные с первой строки и дальше, только столбец A
-  const data = XLSX.utils.sheet_to_json(worksheet, { header: 1 }); // `header: 1` для получения всех строк
-  const columnA = data.slice(1).map(row => row[0]); // Получаем только данные из столбца A (начиная со второй строки)
-  
-  return columnA;
-};
+export function readExcel(filePath) {
+  if (!fs.existsSync(filePath)) {
+    console.error(`❌ Файл ${filePath} не найден.`);
+    return [];
+  }
+
+  const workbook = xlsx.readFile(filePath);
+  const sheetName = workbook.SheetNames[0]; // Берем первый лист
+  const sheet = workbook.Sheets[sheetName];
+
+  const data = xlsx.utils.sheet_to_json(sheet, { header: 1, range: 1 }).flat(); // Пропускаем первую строку (range: 1)
+  return data.filter((item) => typeof item === 'string' && item.trim().length > 0); // Фильтруем пустые строки
+}
 
 /**
- * Запись данных в Excel-файл (начиная с колонки J, первая строка - заголовки)
- * @param {string} filePath - Путь к файлу
- * @param {Array} data - Данные для записи
+ * Записывает данные в Excel, начиная с 10-го столбца (J) в той же строке, где были изначальные данные.
+ * Изменения касаются только столбцов начиная с 10-го, остальные остаются неизменными.
+ * @param {string} filePath - Путь к файлу Excel.
+ * @param {Object[]} data - Массив объектов с данными.
  */
-export const writeExcel = (filePath, data) => {
-  const file = fs.readFileSync(filePath);
-  const workbook = XLSX.read(file, { type: 'buffer' });
-  const sheetName = workbook.SheetNames[0];
-  const worksheet = workbook.Sheets[sheetName];
+export function writeExcel(filePath, data) {
+  if (!fs.existsSync(filePath)) {
+    console.error(`❌ Файл ${filePath} не найден.`);
+    return;
+  }
 
-  // Записываем заголовки в строку 1, начиная с колонки J
-  const headers = ['Категории', 'Продано', 'Рейтинг', 'Отзывы', 'ИНН', 'Юр. лицо'];  // Пример заголовков
-  headers.forEach((header, index) => {
-    worksheet[XLSX.utils.encode_cell({ r: 0, c: 9 + index })] = { v: header }; // Записываем заголовки с колонки J
+  const workbook = xlsx.readFile(filePath);
+  const sheetName = workbook.SheetNames[0]; // Берем первый лист
+  const sheet = workbook.Sheets[sheetName];
+
+  // Преобразуем лист в массив строк
+  let existingData = xlsx.utils.sheet_to_json(sheet, { header: 1 });
+
+  // Для каждой строки данных начинаем запись с 10-го столбца (индекс 9)
+  data.forEach((row, rowIndex) => {
+    // Строка, которую нужно записать
+    let newRow = existingData[rowIndex + 1] || []; // Берем существующую строку или создаем новую, если она не существует
+
+    // Заполняем только столбцы начиная с 10-го
+    const dataValues = Array.isArray(row) ? row : Object.values(row);
+    
+    dataValues.forEach((item, index) => {
+      // Добавляем данные в соответствующие столбцы, начиная с 10-го
+      newRow[9 + index] = item;
+    });
+
+    // Записываем обновленную строку
+    existingData[rowIndex + 1] = newRow;
   });
 
-  // Добавляем данные в столбцы начиная с J, начиная с 2 строки
-  data.forEach((item, rowIndex) => {
-    worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: 9 })] = { v: item.categories }; // Категории
-    worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: 10 })] = { v: item.sold_products }; // Продано
-    worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: 11 })] = { v: item.rate }; // Рейтинг
-    worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: 12 })] = { v: item.reviews_count }; // Отзывы
-    worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: 13 })] = { v: item.INN }; // ИНН
-    worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: 14 })] = { v: item.firm_name }; // Юр. лицо
-  });
+  // Создаем новый лист и записываем обновленные данные
+  const newSheet = xlsx.utils.aoa_to_sheet(existingData);
+  workbook.Sheets[sheetName] = newSheet; // Обновляем текущий лист
 
-  // Сохраняем файл
-  XLSX.writeFile(workbook, filePath);
-};
+  // Записываем файл
+  xlsx.writeFile(workbook, filePath);
+  console.log(`✅ Данные успешно записаны в ${filePath}`);
+}
