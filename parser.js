@@ -194,7 +194,6 @@ for (let i = 0; i < categoryLinks.length; i++) {
         INN,
         firm_name: firmName,
         rowIndex,  // сохраняем номер строки
-        productName,
         sellerLink
       };
   
