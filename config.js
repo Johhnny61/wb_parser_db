@@ -1,0 +1,5 @@
+PGDATABASE="railway"
+PGHOST="turntable.proxy.rlwy.net"
+PGPASSWORD="nRnWzcxfoSvnOHcZjXymVTSslFieWlFC"
+PGPORT="31377"
+PGUSER="postgres"

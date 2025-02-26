@@ -1,4 +1,4 @@
-import { Builder, By, until, Key } from 'selenium-webdriver';
+import { Builder, By, until } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
 
 export async function setupDriver() {
@@ -24,22 +24,16 @@ async function acceptCookies(driver) {
   }
 }
 
-export async function parseData(driver, productName) {
+export async function parseData(driver, data) {
   try {
+    const { productName, rowIndex } = data; // получаем значения из data
     console.log(`🔍 Начинаем парсинг данных для товара: ${productName}`);
-    await driver.get('https://www.wildberries.ru/');
-    console.log('✅ Открыта главная страница Wildberries.');
-    
+    const searchUrl = `https://www.wildberries.ru/catalog/0/search.aspx?search=${encodeURIComponent(productName)}`;
+    await driver.get(searchUrl);  // Переходим на страницу поиска с параметром
+
+    console.log('✅ Открыта страница поиска с товаром:', productName);
+
     await acceptCookies(driver);
-
-    console.log(`🔎 Ищем поле поиска...`);
-    const searchInput = await driver.findElement(By.css('.search-catalog__input'));
-
-    await driver.sleep(1000);
-    await searchInput.sendKeys(productName);
-    console.log(`✅ Введено название товара: ${productName}`);
-    console.log('⏎ Нажимаем Enter для поиска...');
-    await searchInput.sendKeys(Key.ENTER);
 
     console.log('⏳ Ожидаем загрузку результатов поиска...');
     await driver.wait(until.elementLocated(By.className('product-card__link')), 10000);
@@ -72,65 +66,12 @@ export async function parseData(driver, productName) {
     }
 
     const sellerLink = `https://www.wildberries.ru/seller/${sellerId}`;
-    console.log(`✅ Переходим по ссылке продавца: ${sellerLink}`);
-    await driver.get(sellerLink);
+    console.log(`✅ Найдена ссылка на продавца: ${sellerLink}`);
 
-    console.log('⏳ Ожидаем загрузку страницы продавца...');
-    await driver.wait(until.elementLocated(By.css('.seller-details__parameter-value--delivered')), 10000);
-    await driver.sleep(1000);
-
-    console.log('📊 Парсим данные с страницы продавца...');
-    const soldProducts = await driver.findElement(By.css('.seller-details__parameter-value--delivered')).getText();
-    const onWBdate = await driver.findElement(By.css('.seller-details__parameter-value--time')).getText();
-    const sellerRate = await driver.findElement(By.css('.address-rate-mini')).getText();
-    const sellerReviews = await driver.findElement(By.css('.seller-details__review')).getText();
-
-    console.log('🧐 Парсим ИНН и название фирмы...');
-    await driver.findElement(By.css('.seller-details__tip-info')).click();
-    await driver.wait(until.elementLocated(By.css('.tooltip__content')), 10000);
-    await driver.sleep(1000);
-    const tooltipContent = await driver.findElement(By.css('.tooltip__content')).getText();
-
-    console.log('🧐 Содержимое tooltipContent:', tooltipContent);
-
-    const lines = tooltipContent.split('\n').map(line => line.trim());
-    const firmName = lines.length > 0 ? lines[0] : null;
-    const firmAddress = lines.length > 1 ? lines[1] : null;
-
-    const innMatch = tooltipContent.match(/ИНН:\s*(\d+)/);
-    const INN = innMatch ? innMatch[1] : null;
-
-    console.log('✅ Найдено название фирмы:', firmName);
-    console.log('✅ Найден адрес:', firmAddress);
-    console.log('✅ Найден ИНН:', INN);
-
-    const firm_name = firmName ? firmName : null;
-
-    console.log('📂 Получаем категории товара...');
-    const categories = [];
-    const categoryLinks = await driver.findElements(By.css('.catalog-category__link.j-menu-item'));
-
-    for (let link of categoryLinks) {
-      const category = await link.getText();
-      categories.push(category);
-    }
-
-    const result = {
-      categories: categories.join(', '),
-      sold_products: soldProducts.replace(/\s+/g, ''),
-      onWBdate,
-      rate: sellerRate,
-      reviews_count: sellerReviews.replace(/\D/g, ''),
-      INN,
-      firm_name
-    };
-
-    console.log('📥 Данные, которые будут записаны в Excel:');
-    console.table(result);
-
-    return result;
+    // Возвращаем только ссылку на продавца
+    return { sellerLink, rowIndex };
   } catch (error) {
-    console.error(`❌ Ошибка при обработке товара ${productName}:`, error);
+    console.error(`❌ Ошибка при обработке товара ${data.productName}:`, error);
     return null;
   }
 }

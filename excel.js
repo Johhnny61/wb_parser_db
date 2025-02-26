@@ -4,20 +4,26 @@ import fs from 'fs';
 /**
  * Читает данные из Excel-файла, игнорируя первую строку (заголовки).
  * @param {string} filePath - Путь к файлу Excel.
- * @returns {string[]} - Массив названий товаров.
+ * @returns {Object[]} - Массив объектов с данными и их строками.
  */
 export function readExcel(filePath) {
-  if (!fs.existsSync(filePath)) {
-    console.error(`❌ Файл ${filePath} не найден.`);
-    return [];
-  }
-
-  const workbook = xlsx.readFile(filePath);
-  const sheetName = workbook.SheetNames[0]; // Берем первый лист
-  const sheet = workbook.Sheets[sheetName];
-
-  const data = xlsx.utils.sheet_to_json(sheet, { header: 1, range: 1 }).flat(); // Пропускаем первую строку (range: 1)
-  return data.filter((item) => typeof item === 'string' && item.trim().length > 0); // Фильтруем пустые строки
+    if (!fs.existsSync(filePath)) {
+      console.error(`❌ Файл ${filePath} не найден.`);
+      return [];
+    }
+  
+    const workbook = xlsx.readFile(filePath);
+    const sheetName = workbook.SheetNames[0]; // Берем первый лист
+    const sheet = workbook.Sheets[sheetName];
+  
+    // Читаем все данные в виде массива массивов
+    const data = xlsx.utils.sheet_to_json(sheet, { header: 1, range: 1 });
+  
+    // Возвращаем данные и их строки
+    return data.map((row, index) => ({
+      productName: row[0],
+      rowIndex: index + 2  // Строки в Excel начинаются с 1, а индексы в массиве — с 0
+    })).filter(item => typeof item.productName === 'string' && item.productName.trim().length > 0);
 }
 
 /**
@@ -27,40 +33,51 @@ export function readExcel(filePath) {
  * @param {Object[]} data - Массив объектов с данными.
  */
 export function writeExcel(filePath, data) {
-  if (!fs.existsSync(filePath)) {
-    console.error(`❌ Файл ${filePath} не найден.`);
-    return;
-  }
-
-  const workbook = xlsx.readFile(filePath);
-  const sheetName = workbook.SheetNames[0]; // Берем первый лист
-  const sheet = workbook.Sheets[sheetName];
-
-  // Преобразуем лист в массив строк
-  let existingData = xlsx.utils.sheet_to_json(sheet, { header: 1 });
-
-  // Для каждой строки данных начинаем запись с 10-го столбца (индекс 9)
-  data.forEach((row, rowIndex) => {
-    // Строка, которую нужно записать
-    let newRow = existingData[rowIndex + 1] || []; // Берем существующую строку или создаем новую, если она не существует
-
-    // Заполняем только столбцы начиная с 10-го
-    const dataValues = Array.isArray(row) ? row : Object.values(row);
-    
-    dataValues.forEach((item, index) => {
-      // Добавляем данные в соответствующие столбцы, начиная с 10-го
-      newRow[9 + index] = item;
+    if (!fs.existsSync(filePath)) {
+      console.error(`❌ Файл ${filePath} не найден.`);
+      return;
+    }
+  
+    const workbook = xlsx.readFile(filePath);
+    const sheetName = workbook.SheetNames[0]; // Берем первый лист
+    const sheet = workbook.Sheets[sheetName];
+  
+    // Преобразуем лист в массив строк
+    let existingData = xlsx.utils.sheet_to_json(sheet, { header: 1 });
+  
+    // Проверка, что data является массивом
+    if (!Array.isArray(data)) {
+      console.error('❌ data не является массивом!');
+      return;
+    }
+  
+    // Записываем данные в соответствующие строки
+    data.forEach((row) => {
+      // Извлекаем rowIndex и остальные данные
+      const { rowIndex, ...rowData } = row;
+  
+      // Строка, которую нужно записать (в виде массива значений)
+      let newRow = Object.values(rowData);
+  
+      // Строки в массиве данных начинаются с индекса 0, но в Excel с 1
+      const excelRowIndex = rowIndex - 1; // Приводим индекс к нужному формату
+  
+      // Создаем пустой массив для строки, если она не существует
+      if (!existingData[excelRowIndex]) {
+        existingData[excelRowIndex] = [];
+      }
+  
+      // Записываем данные начиная с 10-го столбца (индекс 9)
+      newRow.forEach((item, index) => {
+        existingData[excelRowIndex][11 + index] = item; // Записываем в столбцы начиная с 10-го
+      });
     });
-
-    // Записываем обновленную строку
-    existingData[rowIndex + 1] = newRow;
-  });
-
-  // Создаем новый лист и записываем обновленные данные
-  const newSheet = xlsx.utils.aoa_to_sheet(existingData);
-  workbook.Sheets[sheetName] = newSheet; // Обновляем текущий лист
-
-  // Записываем файл
-  xlsx.writeFile(workbook, filePath);
-  console.log(`✅ Данные успешно записаны в ${filePath}`);
-}
+  
+    // Создаем новый лист и записываем обновленные данные
+    const newSheet = xlsx.utils.aoa_to_sheet(existingData);
+    workbook.Sheets[sheetName] = newSheet; // Обновляем текущий лист
+  
+    // Записываем файл
+    xlsx.writeFile(workbook, filePath);
+    console.log(`✅ Данные успешно записаны в ${filePath}`);
+  }

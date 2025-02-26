@@ -11,10 +11,10 @@ async function process() {
   for (let productName of products) {
     const data = await parseData(driver, productName);
     if (data) {
-      console.log(`✅ Данные для товара "${productName}" собраны. Записываем в Excel...`);
+      console.log(`✅ Данные для товара "${JSON.stringify(productName)}" собраны. Записываем в Excel...`);
       writeExcel(filePath, [data]);
     } else {
-      console.log(`❌ Не удалось собрать данные для товара "${productName}".`);
+      console.log(`❌ Не удалось собрать данные для товара "${JSON.stringify(productName)}".`);
     }
   }
 
